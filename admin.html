@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Bingo Turó · Comité</title>
+<link rel="icon" href="img/simbolo.svg">
+<link rel="stylesheet" href="css/bingo.css">
+</head>
+<body>
+<main class="app ancho">
+  <header class="cab">
+    <img src="img/logo.svg" alt="Turó Nueva Colina">
+    <div class="ev"><b>Panel del comité</b><span id="modo"></span></div>
+  </header>
+
+  <section id="login" class="caja" style="max-width:360px">
+    <h3>Entrar</h3>
+    <label class="campo">Clave del comité<input id="pin" type="password" inputmode="numeric" autocomplete="off"></label>
+    <p id="pin-err" style="color:var(--peligro);font-size:13px" hidden>Clave incorrecta.</p>
+    <button class="btn prim" id="entrar">Entrar</button>
+  </section>
+
+  <section id="admin" hidden>
+    <nav class="atabs">
+      <button data-p="cantar" class="on">Cantar balotas</button>
+      <button data-p="juegos">Juegos y premios</button>
+      <button data-p="verificar">Verificar ganador</button>
+      <button data-p="mesa">Mesa de inscripción</button>
+      <button data-p="lista">Tarjetones</button>
+    </nav>
+
+    <!-- CANTAR -->
+    <section data-panel="cantar">
+      <div class="caja">
+        <h3>Ronda</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+          <label class="campo" style="flex:1;min-width:200px;margin:0">Ronda a iniciar<select id="sel-ronda"></select></label>
+          <button class="btn prim" id="iniciar">Iniciar ronda</button>
+          <button class="btn peligro" id="reiniciar">Reiniciar juego</button>
+        </div>
+        <p id="ronda-actual" style="margin:10px 0 0;color:var(--navy)"></p>
+      </div>
+      <div class="dos">
+        <div class="caja">
+          <h3>Modo</h3>
+          <div class="seg" id="seg-modo"><button data-m="digital" class="on">Digital (al azar)</button><button data-m="manual">Manual (tómbola)</button></div>
+          <div id="m-digital" style="margin-top:14px">
+            <button class="btn azul grande" id="sacar">Sacar balota</button>
+          </div>
+          <p id="m-manual" style="font-size:13px;color:var(--gris);margin-top:14px" hidden>Toca en el tablero el número que salió de la tómbola. Se pide confirmación.</p>
+          <div class="ultima" style="margin-top:14px;border:0;padding:0">
+            <div id="a-bola" class="bola vacia"><small>&nbsp;</small><b>–</b></div>
+            <div><div id="a-conteo" style="font-size:13px;color:var(--gris)"></div>
+              <button class="btn peligro" id="deshacer" style="margin-top:8px">Deshacer última</button></div>
+          </div>
+        </div>
+        <div class="caja"><h3>Balotas cantadas</h3><div id="a-tablero" class="tablero"></div></div>
+      </div>
+    </section>
+
+    <!-- JUEGOS Y PREMIOS -->
+    <section data-panel="juegos" hidden>
+      <div class="caja">
+        <h3>Rondas del bingo</h3>
+        <p style="font-size:13px;color:var(--gris);margin-top:0">El orden de la lista es el orden del juego. Marca "Prueba" en las rondas para ensayar: se ven con una etiqueta y no cuentan como oficiales.</p>
+        <div style="overflow-x:auto"><table class="lista rondas" id="j-tabla"></table></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center">
+          <button class="btn" id="j-agregar">Agregar ronda</button>
+          <button class="btn" id="j-prueba">Agregar rondas de prueba</button>
+          <span style="flex:1"></span>
+          <span id="j-estado" style="font-size:13px;color:var(--gris)"></span>
+          <button class="btn" id="j-descartar">Descartar</button>
+          <button class="btn prim" id="j-guardar">Guardar cambios</button>
+        </div>
+        <p id="j-err" style="color:var(--peligro);font-size:13px" hidden></p>
+      </div>
+      <div class="caja">
+        <h3>Modalidades de juego</h3>
+        <div id="j-modos" class="modos"></div>
+      </div>
+    </section>
+
+    <!-- VERIFICAR -->
+    <section data-panel="verificar" hidden>
+      <div class="caja" style="max-width:520px">
+        <h3>Verificar ganador</h3>
+        <div style="display:flex;gap:8px"><input id="v-num" inputmode="numeric" placeholder="Número del tarjetón, ej. 42" style="flex:1;padding:10px;font-size:16px;border:1px solid var(--borde);border-radius:8px"><button class="btn prim" id="v-btn">Verificar</button></div>
+        <div id="v-res"></div>
+      </div>
+    </section>
+
+    <!-- MESA -->
+    <section data-panel="mesa" hidden>
+      <div class="dos">
+        <div class="caja">
+          <h3>Registrar y asignar</h3>
+          <p style="font-size:13px;color:var(--gris);margin-top:0" id="mesa-nota"></p>
+          <div class="seg" id="r-tipo" style="margin-bottom:10px"><button data-t="residente" class="on">Residente</button><button data-t="emprendimiento">Emprendimiento</button></div>
+          <label class="campo" id="r-emp-w" hidden>Nombre del emprendimiento<input id="r-emp"></label>
+          <label class="campo"><span id="r-nombre-l">Nombre completo</span><input id="r-nombre"></label>
+          <label class="campo">Apartamento<input id="r-apto" inputmode="numeric" placeholder="ej. 507"></label>
+          <label class="campo">Celular<input id="r-cel" inputmode="tel"></label>
+          <label class="campo">Tarjetones<input id="r-cant" type="number" min="1" max="10" value="1"></label>
+          <label id="r-cort-w" style="display:flex;gap:8px;align-items:center;font-size:14px;margin-bottom:10px" hidden><input type="checkbox" id="r-cort" checked> Cortesía (sin costo, no suma al recaudo)</label>
+          <p id="r-err" style="color:var(--peligro);font-size:13px" hidden></p>
+          <button class="btn prim" id="r-btn">Pago recibido · asignar</button>
+        </div>
+        <div class="caja">
+          <h3>Entregar</h3>
+          <div id="entregar" style="color:var(--gris)">Aquí aparecerán los números de tarjetón que hay que entregar.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LISTA -->
+    <section data-panel="lista" hidden>
+      <div class="caja">
+        <h3 id="l-tit">Tarjetones</h3>
+        <div id="l-cargar" class="aviso amarillo" hidden>
+          <b>Falta cargar los tarjetones al Google Sheet (se hace una sola vez).</b><br>
+          Elige el archivo <code>tarjetones.json</code> que está en el computador de Sylvia (carpeta <code>bingo/web/data</code>).
+          <div class="fila"><input type="file" id="l-archivo" accept=".json,application/json"></div>
+          <p id="l-cargar-msg" style="margin:8px 0 0"></p>
+        </div>
+        <div id="l-res" style="display:flex;gap:16px;margin-bottom:10px;flex-wrap:wrap"></div>
+        <div style="overflow-x:auto"><table class="lista" id="l-tabla"></table></div>
+        <p style="margin-top:16px"><button class="btn peligro" id="reset" hidden>Borrar datos de prueba</button></p>
+      </div>
+    </section>
+  </section>
+</main>
+
+<div class="modal-fondo" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <h3 id="m-t"></h3><p id="m-p"></p>
+    <div class="fila"><button class="btn" id="m-no">Cancelar</button><button class="btn prim" id="m-si">Confirmar</button></div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="js/core.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>

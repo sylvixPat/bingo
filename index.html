@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b3a7a">
+<meta name="robots" content="noindex">
+<title>Bingo Bazar Turó 2026</title>
+<link rel="icon" href="img/simbolo.svg">
+<link rel="stylesheet" href="css/bingo.css">
+</head>
+<body>
+<main class="app">
+  <header class="cab">
+    <img src="img/logo.svg" alt="Turó Nueva Colina">
+    <div class="ev"><b>Bingo Bazar 2026</b><span id="fecha"></span></div>
+  </header>
+
+  <div id="error" class="aviso rojo" hidden></div>
+
+  <section id="contenido" hidden>
+    <div id="dueno" class="dueno"></div>
+
+    <nav class="tabs" role="tablist">
+      <button role="tab" id="tab-t" class="on" aria-controls="panel-t">Tarjetón N.º <span id="tab-num"></span></button>
+      <button role="tab" id="tab-j" aria-controls="panel-j">Juego activo <span id="tab-bola" class="chip" hidden></span></button>
+    </nav>
+
+    <section id="panel-t" class="panel" role="tabpanel">
+      <div id="mis-wrap" hidden>
+        <p class="mis-tit" id="mis-tit">Tarjetones de tu apartamento</p>
+        <div id="mis" class="mis"></div>
+      </div>
+      <div id="aviso-ronda" class="aviso amarillo" hidden></div>
+      <div id="aviso-bingo" class="aviso verde" hidden></div>
+      <div class="carton">
+        <div class="tit"><b id="carton-num"></b><span id="carton-ronda"></span></div>
+        <div id="grilla" class="grilla"></div>
+      </div>
+      <div class="leyenda"><span>Toca un número para marcarlo o desmarcarlo.</span><span><i></i>ya cantado</span></div>
+      <div class="acciones">
+        <span id="conteo" style="color:var(--gris);font-size:14px"></span>
+        <button id="borrar" class="btn peligro">Borrar todo</button>
+      </div>
+    </section>
+
+    <section id="panel-j" class="panel juego" role="tabpanel" hidden>
+      <div class="ronda" id="ronda"></div>
+      <div class="ultima">
+        <div id="bola" class="bola vacia"><small>&nbsp;</small><b>–</b></div>
+        <div>
+          <div style="font-size:13px;color:var(--gris);margin-bottom:4px" id="conteo-bolas">Aún no han cantado balotas</div>
+          <div class="ultimas" id="ultimas"></div>
+        </div>
+      </div>
+      <div id="tablero" class="tablero"></div>
+    </section>
+    <p class="estado-red" id="red"></p>
+  </section>
+</main>
+
+<div class="modal-fondo" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-t">
+    <h3 id="modal-t">¿Borrar todas las marcas?</h3>
+    <p>Se quitarán todos los números que marcaste en este tarjetón. No se puede deshacer.</p>
+    <div class="fila">
+      <button class="btn" id="modal-no">Cancelar</button>
+      <button class="btn peligro lleno" id="modal-si">Sí, borrar todo</button>
+    </div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="js/core.js"></script>
+<script src="js/jugador.js"></script>
+</body>
+</html>
