@@ -57,8 +57,8 @@ header.cab .ev span { color: var(--petroleo); font-size: 12px; }
 .grilla .n.on { background: var(--azul); color: #fff; border-color: var(--azul); }
 .grilla .n.on::after { content: ""; position: absolute; inset: 14%; border: 3px solid rgba(255,255,255,.75); border-radius: 50%; }
 .grilla .n.cant:not(.on)::before { content: ""; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: #f0a500; }
-.grilla .n.libre { background: var(--claro); cursor: default; flex-direction: column; font-size: 9px; color: var(--navy); font-weight: 700; }
-.grilla .n.libre img { width: 55%; }
+.grilla .n.libre { background: var(--claro); cursor: default; }
+.grilla .n.libre img { width: 72%; max-height: 80%; object-fit: contain; }
 .grilla .n.gana { box-shadow: inset 0 0 0 3px #f0a500; }
 .leyenda { font-size: 12px; color: var(--gris); display: flex; gap: 12px; align-items: center; margin: 8px 2px; flex-wrap: wrap; }
 .leyenda i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #f0a500; margin-right: 4px; }
