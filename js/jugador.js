@@ -54,7 +54,7 @@
     const d = document.createElement("div");
     if (v === null) {
       d.className = "n libre";
-      d.innerHTML = '<img src="img/simbolo.svg" alt="">LIBRE';
+      d.innerHTML = '<img src="img/simbolo.svg" alt="Casilla libre">';
     } else {
       d.className = "n";
       d.textContent = v;

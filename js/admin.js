@@ -27,9 +27,16 @@
   }
 
   // ---------- login
+  // evita armar el panel dos veces si se pulsa Entrar (o Enter) varias veces mientras responde el servidor
+  let entrando = false, iniciado = false;
   async function entrar() {
-    if (await S.entrar($("pin").value)) { $("login").hidden = true; $("admin").hidden = false; iniciar(); }
-    else $("pin-err").hidden = false;
+    if (entrando || iniciado) return;
+    entrando = true; $("entrar").disabled = true; $("pin-err").hidden = true;
+    try {
+      if (await S.entrar($("pin").value)) { iniciado = true; $("login").hidden = true; $("admin").hidden = false; iniciar(); }
+      else $("pin-err").hidden = false;
+    } catch { $("pin-err").hidden = false; }
+    finally { entrando = false; $("entrar").disabled = false; }
   }
   $("entrar").onclick = entrar;
   $("pin").onkeydown = (e) => { if (e.key === "Enter") entrar(); };
@@ -52,6 +59,7 @@
 
   async function iniciar() {
     const tab = $("a-tablero");
+    tab.innerHTML = "";
     B.LETRAS.split("").forEach((l, i) => {
       const h = document.createElement("div"); h.className = "l"; h.textContent = l; tab.appendChild(h);
       for (let n = i * 15 + 1; n <= i * 15 + 15; n++) {
@@ -220,7 +228,7 @@
     let h = '<div class="carton" style="margin-top:12px"><div class="grilla">' + B.LETRAS.split("").map((l) => `<div class="h">${l}</div>`).join("");
     for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
       const x = v.grilla[r][c];
-      h += x === null ? '<div class="n libre"><img src="img/simbolo.svg" alt="">LIBRE</div>'
+      h += x === null ? '<div class="n libre"><img src="img/simbolo.svg" alt="Casilla libre"></div>'
         : `<div class="n ${set.has(x) ? "on" : ""} ${gana.has(`${r}${c}`) ? "gana" : ""}">${x}</div>`;
     }
     h += "</div></div>";
