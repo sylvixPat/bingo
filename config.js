@@ -5,7 +5,7 @@
 const ES_LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 window.BINGO_CONFIG = {
   modo: ES_LOCAL ? "local" : "api",
-  apiUrl: "", // URL de la app web de Apps Script (termina en /exec). Ver docs/PUBLICAR.md
+  apiUrl: "https://script.google.com/macros/s/AKfycbzC5bMKbBPfn9Em5jbqYMb26WlueHZ0Z5r64E_dl3BM4J7OVrf8FgZIW7439e5yRiD8/exec", // app web de Apps Script (Sheet del consejo)
   evento: {
     titulo: "Bingo Bazar Turó 2026",
     fecha: "Domingo 13 de diciembre",
