@@ -17,6 +17,8 @@
     });
   }
   const aviso = (t, p) => confirmar(t, p, false, true);
+  // muestra el error de una acción del servidor (p. ej. no respondió a tiempo); true si falló
+  const falla = (r) => { if (r && r.error) { aviso("No se pudo completar", r.error); return true; } return false; };
 
   // mini figura 5x5 de una modalidad
   function figura(mod) {
@@ -33,9 +35,10 @@
     if (entrando || iniciado) return;
     entrando = true; $("entrar").disabled = true; $("pin-err").hidden = true;
     try {
-      if (await S.entrar($("pin").value)) { iniciado = true; $("login").hidden = true; $("admin").hidden = false; iniciar(); }
-      else $("pin-err").hidden = false;
-    } catch { $("pin-err").hidden = false; }
+      const ok = await S.entrar($("pin").value);
+      if (ok) { iniciado = true; $("login").hidden = true; $("admin").hidden = false; iniciar(); }
+      else { $("pin-err").textContent = ok === null ? "El servidor no respondió. Intenta de nuevo en unos segundos." : "Clave incorrecta."; $("pin-err").hidden = false; }
+    } catch { $("pin-err").textContent = "Sin conexión. Intenta de nuevo."; $("pin-err").hidden = false; }
     finally { entrando = false; $("entrar").disabled = false; }
   }
   $("entrar").onclick = entrar;
@@ -155,7 +158,7 @@
     $("j-err").hidden = !err; $("j-err").textContent = err;
     if (err) return;
     rondas.forEach((r) => { r.nombre = r.nombre.trim(); r.premio = r.premio.trim(); });
-    await S.guardarRondas(rondas);
+    if (falla(await S.guardarRondas(rondas))) return;
     marcarSucio(false);
     pintarSelector();
     $("j-estado").textContent = "Guardado";
@@ -163,7 +166,8 @@
 
   // ---------- estado del juego
   async function refrescar() {
-    estado = await S.estado();
+    try { estado = await S.estado(); $("a-red").hidden = true; }
+    catch { $("a-red").hidden = false; $("sacar").disabled = !estado.ronda; return; }
     if (!sucio && panel !== "juegos") { const rs = await S.rondas(); if (JSON.stringify(rs) !== JSON.stringify(rondas)) { rondas = JSON.parse(JSON.stringify(rs)); pintarSelector(); } }
     const r = estado.ronda, bs = estado.balotas || [];
     $("ronda-actual").innerHTML = r
@@ -194,24 +198,24 @@
     if (!r) return;
     const txt = estado.balotas.length ? "Se borran las balotas cantadas de la ronda actual." : "Los jugadores verán la nueva ronda en su celular.";
     if (await confirmar(`¿Iniciar ${r.nombre}?`, `${B.MODALIDADES[r.modalidad].nombre} · ${r.premio}. ${txt}`, estado.balotas.length > 0)) {
-      await S.iniciarRonda({ ...r }); refrescar();
+      falla(await S.iniciarRonda({ ...r })); refrescar();
     }
   };
   $("reiniciar").onclick = async () => {
     if (await confirmar("¿Reiniciar el juego?", "Se termina la ronda actual y se borran todas las balotas cantadas. Las asignaciones de tarjetones no se tocan.", true)) {
-      await S.reiniciarJuego(); refrescar();
+      falla(await S.reiniciarJuego()); refrescar();
     }
   };
-  $("sacar").onclick = async () => { $("sacar").disabled = true; await S.sacarBalota(); await refrescar(); };
+  $("sacar").onclick = async () => { $("sacar").disabled = true; falla(await S.sacarBalota()); await refrescar(); };
   async function manual(n) {
     if (modo !== "manual") return;
     if (!estado.ronda) return aviso("Primero inicia una ronda", "Elige la ronda arriba y pulsa Iniciar ronda.");
     if (estado.balotas.includes(n)) return;
-    if (await confirmar(`¿Registrar ${B.nombreBola(n)}?`, "Confirma el número que salió de la tómbola.")) { await S.registrarBalota(n); refrescar(); }
+    if (await confirmar(`¿Registrar ${B.nombreBola(n)}?`, "Confirma el número que salió de la tómbola.")) { falla(await S.registrarBalota(n)); refrescar(); }
   }
   $("deshacer").onclick = async () => {
     const ult = estado.balotas[estado.balotas.length - 1];
-    if (ult && await confirmar(`¿Deshacer ${B.nombreBola(ult)}?`, "Se quita la última balota registrada.", true)) { await S.deshacer(); refrescar(); }
+    if (ult && await confirmar(`¿Deshacer ${B.nombreBola(ult)}?`, "Se quita la última balota registrada.", true)) { falla(await S.deshacer()); refrescar(); }
   };
 
   // ---------- verificar
