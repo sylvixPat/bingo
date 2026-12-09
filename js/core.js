@@ -157,16 +157,38 @@
   function StoreApi() {
     const url = CFG.apiUrl;
     let pin = sessionStorage.getItem("bingo_pin") || "";
-    const get = async (params) => {
+    // Apps Script a veces deja una lectura colgada: cada intento tiene límite de tiempo y se reintenta.
+    const pedir = async (params, ms) => {
+      const c = new AbortController(), tm = setTimeout(() => c.abort(), ms);
+      try { return await (await fetch(`${url}?${new URLSearchParams(params)}`, { signal: c.signal })).json(); }
+      finally { clearTimeout(tm); }
+    };
+    const get = async (params, intentos = 3) => {
       if (!url) return { error: "El bingo todavía no está conectado al Google Sheet." };
-      return (await fetch(`${url}?${new URLSearchParams(params)}`)).json();
+      for (let i = 1; ; i++) {
+        try { return await pedir(params, 8000 + 4000 * i); }
+        catch (e) { if (i >= intentos) throw e; }
+      }
+    };
+    // Los números de un tarjetón no cambian: se guardan en el celular para abrir al instante,
+    // y se actualizan por detrás (dueño y tarjetones del apartamento).
+    const tarjeton = (id, k) => {
+      const clave = `bingo_tj_${id}_${k}`;
+      let guardado = null;
+      try { guardado = JSON.parse(localStorage.getItem(clave)); } catch {}
+      const fresco = get({ accion: "tarjeton", t: id, k }).then((r) => {
+        if (r && !r.error) try { localStorage.setItem(clave, JSON.stringify(r)); } catch {}
+        return r;
+      });
+      if (guardado && guardado.cols) { fresco.catch(() => {}); return guardado; }
+      return fresco;
     };
     // text/plain evita el "preflight" CORS que Apps Script no responde
     const post = async (body) => !url ? { error: "Falta la URL de Apps Script en config.js." } : (await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ ...body, pin }) })).json();
     return {
       modo: "api",
-      tarjeton: (id, k) => get({ accion: "tarjeton", t: id, k }),
-      estado: () => get({ accion: "estado" }),
+      tarjeton,
+      estado: () => get({ accion: "estado" }, 1),
       // consulta cada pocos segundos solo mientras la página está a la vista
       escuchar(cb) {
         const t = setInterval(() => { if (!document.hidden) cb(); }, CFG.refrescoMs + Math.random() * 2000);

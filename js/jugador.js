@@ -6,12 +6,15 @@
 
   const qs = new URLSearchParams(location.search);
   const id = qs.get("t"), k = qs.get("k");
-  const fallo = (msg) => { $("error").textContent = msg; $("error").hidden = false; };
+  const fallo = (msg) => { $("cargando").hidden = true; $("error").textContent = msg; $("error").hidden = false; };
   if (!id || !k) return fallo("Escanea el código QR de tu tarjetón impreso para abrirlo aquí.");
 
+  const lento = setTimeout(() => { $("cargando").textContent = "El servidor está tardando un poco; seguimos intentando…"; }, 6000);
   let t;
-  try { t = await B.store.tarjeton(id, k); } catch { return fallo("No hay conexión. Revisa tu internet e intenta de nuevo."); }
+  try { t = await B.store.tarjeton(id, k); } catch { clearTimeout(lento); return fallo("No hay conexión. Revisa tu internet y vuelve a abrir el link."); }
+  clearTimeout(lento);
   if (t.error) return fallo(t.error);
+  $("cargando").hidden = true;
 
   const g = B.grilla(t.cols);
   const K_MARCAS = `bingo_marcas_${t.id}`;
