@@ -79,6 +79,8 @@
 
     return {
       modo: "local",
+      guardado: () => null,
+      ultimoEstado: () => null,
       async tarjeton(id, k) {
         const ts = await cargar();
         const t = ts.find((x) => x.id === id);
@@ -152,43 +154,71 @@
     };
   }
 
+  // ------------------------------------------------------------------ red con límite de tiempo
+  const LIMITE_MS = 6000, POST_MS = 15000;
+  async function conLimite(u, opc, ms) {
+    const c = new AbortController(), tm = setTimeout(() => c.abort(), ms);
+    try { const r = await fetch(u, { ...opc, signal: c.signal }); if (!r.ok) throw new Error("HTTP " + r.status); return r; }
+    finally { clearTimeout(tm); }
+  }
+
+  // Huella del tarjetón (igual que tools/cartones.py): permite encontrar sus números en
+  // cartones.json sin publicar las claves. Solo quien tiene el link puede calcularla.
+  async function huella(id, k) {
+    if (!(window.crypto && crypto.subtle)) return null;
+    const enc = new TextEncoder();
+    const base = await crypto.subtle.importKey("raw", enc.encode(`${id}:${k}`), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(`bingo-turo-2026:${id}`), iterations: 100000 }, base, 128);
+    return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  // Números del tarjetón desde el archivo publicado con la página (no depende de Google).
+  async function cartonEstatico(id, k) {
+    try {
+      const [datos, h] = await Promise.all([conLimite("cartones.json", {}, LIMITE_MS).then((r) => r.json()), huella(id, k)]);
+      const s = h && datos.c[h];
+      if (!s) return null;
+      const [b, i, n, g, o] = s.split("|").map((x) => x.split(",").map(Number));
+      return { B: b, I: i, N: n, G: g, O: o };
+    } catch { return null; }
+  }
+
   // ------------------------------------------------------------------ almacenamiento API (Apps Script)
   // Servidor: apps-script/Codigo.gs
   function StoreApi() {
     const url = CFG.apiUrl;
     let pin = sessionStorage.getItem("bingo_pin") || "";
-    // Apps Script a veces deja una lectura colgada: cada intento tiene límite de tiempo y se reintenta.
-    const pedir = async (params, ms) => {
-      const c = new AbortController(), tm = setTimeout(() => c.abort(), ms);
-      try { return await (await fetch(`${url}?${new URLSearchParams(params)}`, { signal: c.signal })).json(); }
-      finally { clearTimeout(tm); }
-    };
+    // Apps Script a veces deja una lectura colgada: cada intento espera máximo 6 s y se reintenta.
     const get = async (params, intentos = 3) => {
-      if (!url) return { error: "El bingo todavía no está conectado al Google Sheet." };
+      if (!url) throw new Error("sin servidor");
       for (let i = 1; ; i++) {
-        try { return await pedir(params, 8000 + 4000 * i); }
+        try { return await (await conLimite(`${url}?${new URLSearchParams(params)}`, {}, LIMITE_MS)).json(); }
         catch (e) { if (i >= intentos) throw e; }
       }
     };
-    // Los números de un tarjetón no cambian: se guardan en el celular para abrir al instante,
-    // y se actualizan por detrás (dueño y tarjetones del apartamento).
-    const tarjeton = (id, k) => {
-      const clave = `bingo_tj_${id}_${k}`;
-      let guardado = null;
-      try { guardado = JSON.parse(localStorage.getItem(clave)); } catch {}
-      const fresco = get({ accion: "tarjeton", t: id, k }).then((r) => {
-        if (r && !r.error) try { localStorage.setItem(clave, JSON.stringify(r)); } catch {}
-        return r;
-      });
-      if (guardado && guardado.cols) { fresco.catch(() => {}); return guardado; }
-      return fresco;
+    const leer = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+    const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+    // Las escrituras NO se reintentan solas (repetir "sacar balota" sacaría dos). Si el servidor no
+    // contesta a tiempo se avisa, para revisar el tablero antes de intentar de nuevo.
+    const post = async (body) => {
+      if (!url) return { error: "Falta la URL de Apps Script en config.js." };
+      try {
+        // text/plain evita el "preflight" CORS que Apps Script no responde
+        return await (await conLimite(url, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ ...body, pin }) }, POST_MS)).json();
+      } catch {
+        return { error: "El servidor no respondió a tiempo. Revisa si el cambio quedó hecho (tablero o listado) antes de intentar de nuevo.", sinRespuesta: true };
+      }
     };
-    // text/plain evita el "preflight" CORS que Apps Script no responde
-    const post = async (body) => !url ? { error: "Falta la URL de Apps Script en config.js." } : (await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ ...body, pin }) })).json();
     return {
       modo: "api",
-      tarjeton,
-      estado: () => get({ accion: "estado" }, 1),
+      // copia guardada en este celular de la última respuesta del servidor
+      guardado: (id, k) => { const g = leer(`bingo_tj_${id}_${k}`); return g && g.cols ? g : null; },
+      async tarjeton(id, k) {
+        const r = await get({ accion: "tarjeton", t: id, k });
+        if (r && !r.error) guardar(`bingo_tj_${id}_${k}`, r);
+        return r;
+      },
+      async estado() { const e = await get({ accion: "estado" }, 1); if (e && !e.error) guardar("bingo_ultimo_estado", e); return e; },
+      ultimoEstado: () => leer("bingo_ultimo_estado"),
       // consulta cada pocos segundos solo mientras la página está a la vista
       escuchar(cb) {
         const t = setInterval(() => { if (!document.hidden) cb(); }, CFG.refrescoMs + Math.random() * 2000);
@@ -196,18 +226,24 @@
         document.addEventListener("visibilitychange", v);
         return () => { clearInterval(t); document.removeEventListener("visibilitychange", v); };
       },
-      async entrar(p) { pin = p; const r = await post({ accion: "entrar" }); if (r.ok) sessionStorage.setItem("bingo_pin", p); return !!r.ok; },
+      // true = clave correcta, false = incorrecta, null = el servidor no respondió
+      async entrar(p) { pin = p; const r = await post({ accion: "entrar" }); if (r.ok) sessionStorage.setItem("bingo_pin", p); return r.ok ? true : r.sinRespuesta ? null : false; },
       sacarBalota: () => post({ accion: "sacar" }),
       registrarBalota: (n) => post({ accion: "registrar", n }),
       deshacer: () => post({ accion: "deshacer" }),
       iniciarRonda: (ronda) => post({ accion: "ronda", ronda }),
       reiniciarJuego: () => post({ accion: "reiniciar" }),
-      async rondas() { const r = await get({ accion: "rondas" }); return Array.isArray(r) ? r : CFG.rondas; },
+      // sin conexión: la última lista de rondas que se vio en este equipo
+      async rondas() {
+        try { const r = await get({ accion: "rondas" }); if (Array.isArray(r)) { guardar("bingo_ultimas_rondas", r); return r; } } catch {}
+        return leer("bingo_ultimas_rondas") || CFG.rondas;
+      },
       guardarRondas: (lista) => post({ accion: "guardarRondas", lista }),
       async verificar(id) {
         const r = await post({ accion: "verificar", t: String(id).padStart(3, "0") });
         if (r.error) return r;
-        const e = await get({ accion: "estado" });
+        let e;
+        try { e = await get({ accion: "estado" }); } catch { return { error: "No se pudieron leer las balotas cantadas. Intenta de nuevo." }; }
         return { ...r, ...verificar(r.cols, e.ronda?.modalidad, e.balotas) };
       },
       asignar: (reg) => post({ accion: "asignar", reg }),
@@ -217,7 +253,7 @@
   }
 
   window.Bingo = {
-    CFG, LETRAS, MODALIDADES, letraDe, nombreBola, grilla, cumple, verificar, normApto, grupoDe,
+    CFG, LETRAS, MODALIDADES, letraDe, nombreBola, grilla, cumple, verificar, normApto, grupoDe, huella, cartonEstatico,
     store: CFG.modo === "api" ? StoreApi() : StoreLocal(),
     fmtPesos: (n) => "$" + Number(n).toLocaleString("es-CO"),
   };

@@ -9,38 +9,59 @@
   const fallo = (msg) => { $("cargando").hidden = true; $("error").textContent = msg; $("error").hidden = false; };
   if (!id || !k) return fallo("Escanea el código QR de tu tarjetón impreso para abrirlo aquí.");
 
+  // Para que el tarjetón se vea pase lo que pase, sus números salen del primer lugar que responda:
+  // 1) la copia guardada en este celular, 2) cartones.json (publicado con la página),
+  // 3) el servidor de Google. El nombre del dueño llega del servidor cuando conteste.
+  const idN = String(id).replace(/\D/g, "").padStart(3, "0").slice(-3);
   const lento = setTimeout(() => { $("cargando").textContent = "El servidor está tardando un poco; seguimos intentando…"; }, 6000);
-  let t;
-  try { t = await B.store.tarjeton(id, k); } catch { clearTimeout(lento); return fallo("No hay conexión. Revisa tu internet y vuelve a abrir el link."); }
+  const servidor = B.store.tarjeton(id, k).catch(() => null);
+  let t = B.store.guardado(id, k);
+  if (!t) { const cols = await B.cartonEstatico(idN, k); if (cols) t = { id: idN, cols, dueno: undefined, mios: null }; }
+  if (!t) {
+    const r = await servidor;
+    if (!r) { clearTimeout(lento); return fallo("No pudimos abrir tu tarjetón. Revisa tu internet y vuelve a abrir el link."); }
+    if (r.error) { clearTimeout(lento); return fallo(r.error); }
+    t = r;
+  }
   clearTimeout(lento);
-  if (t.error) return fallo(t.error);
   $("cargando").hidden = true;
 
   const g = B.grilla(t.cols);
   const K_MARCAS = `bingo_marcas_${t.id}`;
   let marcas = (() => { try { return JSON.parse(localStorage.getItem(K_MARCAS)) || { ronda: null, nums: [] }; } catch { return { ronda: null, nums: [] }; } })();
   let estado = { ronda: null, balotas: [] };
+  const ultimo = B.store.ultimoEstado();
+  if (ultimo) estado = { ronda: ultimo.ronda, balotas: ultimo.balotas || [] };
   let vistaBolas = 0;
 
   // ---------- encabezado y selector de tarjetones del apartamento
   $("contenido").hidden = false;
   $("tab-num").textContent = t.id;
   $("carton-num").textContent = `Tarjetón N.º ${t.id}`;
-  if (t.dueno) {
-    $("dueno").innerHTML = `<b></b><span></span>`;
-    const emp = t.dueno.tipo === "emprendimiento";
-    $("dueno").querySelector("b").textContent = emp ? t.dueno.emprendimiento : t.dueno.nombre;
-    $("dueno").querySelector("span").textContent = emp
-      ? `Emprendimiento · ${t.dueno.nombre}${t.dueno.apto ? " · Apto " + t.dueno.apto : ""}`
-      : `Apartamento ${t.dueno.apto}`;
-  } else {
-    $("dueno").className = "dueno sin";
-    $("dueno").innerHTML = "<b>Tarjetón aún sin asignar</b><span>Acércate a la mesa de inscripción. Igual puedes jugar con él.</span>";
+  function pintarDueno(d, sinRed) {
+    $("dueno").className = "dueno";
+    if (d) {
+      $("dueno").innerHTML = `<b></b><span></span>`;
+      const emp = d.tipo === "emprendimiento";
+      $("dueno").querySelector("b").textContent = emp ? d.emprendimiento : d.nombre;
+      $("dueno").querySelector("span").textContent = emp
+        ? `Emprendimiento · ${d.nombre}${d.apto ? " · Apto " + d.apto : ""}`
+        : `Apartamento ${d.apto}`;
+    } else if (d === undefined) {
+      $("dueno").innerHTML = sinRed
+        ? "<b>Tu tarjetón está listo para jugar</b><span>No pudimos traer tu nombre por ahora; tu tarjetón funciona igual.</span>"
+        : "<b>Tu tarjetón está listo para jugar</b><span>Cargando tus datos…</span>";
+    } else {
+      $("dueno").className = "dueno sin";
+      $("dueno").innerHTML = "<b>Tarjetón aún sin asignar</b><span>Acércate a la mesa de inscripción. Igual puedes jugar con él.</span>";
+    }
   }
-  if (t.mios && t.mios.length > 1) {
-    $("mis-wrap").hidden = false;
-    if (t.dueno?.tipo === "emprendimiento") $("mis-tit").textContent = "Tarjetones de tu emprendimiento";
-    t.mios.forEach((m) => {
+  function pintarMios(mios, dueno) {
+    $("mis").innerHTML = "";
+    $("mis-wrap").hidden = !(mios && mios.length > 1);
+    if ($("mis-wrap").hidden) return;
+    $("mis-tit").textContent = dueno?.tipo === "emprendimiento" ? "Tarjetones de tu emprendimiento" : "Tarjetones de tu apartamento";
+    mios.forEach((m) => {
       const a = document.createElement("a");
       a.href = `?t=${m.id}&k=${m.k}`;
       a.textContent = `N.º ${m.id}`;
@@ -48,6 +69,13 @@
       $("mis").appendChild(a);
     });
   }
+  pintarDueno(t.dueno);
+  pintarMios(t.mios, t.dueno);
+  // datos frescos del servidor (dueño y tarjetones del apartamento), sin hacer esperar al jugador
+  servidor.then((r) => {
+    if (r && !r.error) { pintarDueno(r.dueno); pintarMios(r.mios, r.dueno); }
+    else if (t.dueno === undefined) pintarDueno(undefined, true);
+  });
 
   // ---------- tarjetón
   const celdas = [];
@@ -166,10 +194,14 @@
       estado = { ronda: e.ronda, balotas: e.balotas || [] };
       pintar(); pintarJuego(); pintarChip();
     } catch {
-      $("red").textContent = "Sin conexión: tus marcas siguen guardadas en este celular. Reintentando…";
+      $("red").textContent = "Sin conexión con el juego en vivo. Puedes seguir marcando: tus marcas quedan en este celular y las balotas aparecerán cuando vuelva la conexión.";
     }
   }
-  await refrescar();
+  // lo último que se vio del juego aparece de inmediato; luego se actualiza
+  pintar(); pintarJuego(); pintarChip();
+  refrescar();
   B.store.escuchar(refrescar);
-  pintar();
+
+  // guarda la página en el celular para que vuelva a abrir aunque falle la red
+  if ("serviceWorker" in navigator && B.store.modo === "api") navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
