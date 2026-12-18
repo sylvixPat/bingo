@@ -7,6 +7,7 @@
  *     y escribe los números en "Tarjetones asignados" y los links en "Links".
  *  2. Sirve a la página web (GitHub Pages) los datos de cada tarjetón y el juego en vivo.
  *  3. Recibe las acciones del panel del comité (con clave): cantar balotas, rondas, mesa, verificar.
+ *  4. Registra en la pestaña "Ganadores" cada premio entregado (la pestaña se crea sola con el primero).
  *
  * Primera vez: ejecuta la función configurar() desde el editor (botón ▶) y acepta los permisos.
  * Instrucciones completas: docs/PUBLICAR.md
@@ -15,6 +16,8 @@
 const HOJA_RESP = 'Respuestas de formulario 1';
 const HOJA_TARJ = 'Tarjetones';
 const COLS_TARJ = ['N.º', 'Clave', 'B', 'I', 'N', 'G', 'O', 'Tipo', 'Nombre', 'Apto', 'Celular', 'Emprendimiento', 'Cortesía', 'Grupo', 'Origen', 'Asignado'];
+const HOJA_GAN = 'Ganadores';
+const COLS_GAN = ['Fecha', 'Ronda', 'Modalidad', 'Premio', 'Tarjetón', 'Nombre', 'Apto', 'Emprendimiento', 'Balotas cantadas', 'Estado', 'Id', 'Juego', 'Partida', 'Ronda id', 'Prueba'];
 const PROP = PropertiesService.getScriptProperties();
 
 // ======================================================================= configuración
@@ -127,8 +130,11 @@ function doPost(e) {
       case 'sacar': return json_(sacar_());
       case 'registrar': return json_(registrar_(Number(b.n)));
       case 'deshacer': { const s = estado_(); s.balotas.pop(); return json_(setEstado_(s)); }
-      case 'ronda': return json_(setEstado_({ ronda: b.ronda || null, balotas: [] }));
-      case 'reiniciar': return json_(setEstado_({ ronda: null, balotas: [] }));
+      case 'ronda': return json_(setEstado_({ ronda: b.ronda || null, balotas: [], partida: String(Date.now()), ganadores: (estado_().ganadores || []).filter(function (g) { return !g.prueba; }) }));
+      case 'reiniciar': return json_(setEstado_({ ronda: null, balotas: [], juego: String(Date.now()), partida: '', ganadores: [] }));
+      case 'ganador': return json_(registrarGanador_(b));
+      case 'cambiarGanador': return json_(cambiarGanador_(b));
+      case 'ganadores': return json_(ganadoresDelJuego_());
       case 'guardarRondas': PROP.setProperty('RONDAS', JSON.stringify(b.lista || [])); return json_(b.lista || []);
       case 'verificar': return json_(verificarDatos_(b.t));
       case 'asignar': { const r = b.reg || {}; r.origen = 'Mesa'; return json_(asignar_(r)); }
@@ -159,6 +165,7 @@ function estado_() {
   const c = cache.get('estado');
   if (c) return JSON.parse(c);
   const s = JSON.parse(PROP.getProperty('ESTADO') || '{"ronda":null,"balotas":[],"version":0}');
+  s.ganadores = vigentes_(s);
   cache.put('estado', JSON.stringify(s), 21600);
   return s;
 }
@@ -167,9 +174,13 @@ function setEstado_(s) {
   const viejo = estado_();
   s.version = (viejo.version || 0) + 1;
   s.actualizado = Date.now();
-  const txt = JSON.stringify(s);
-  PROP.setProperty('ESTADO', txt);
-  CacheService.getScriptCache().put('estado', txt, 21600);
+  if (s.juego === undefined) s.juego = viejo.juego || '';
+  if (s.partida === undefined) s.partida = viejo.partida || '';
+  if (!s.ganadores) s.ganadores = viejo.ganadores || [];
+  // los ganadores no van en la propiedad (máx. 9 KB): su registro es la pestaña "Ganadores"
+  const base = Object.assign({}, s); delete base.ganadores;
+  PROP.setProperty('ESTADO', JSON.stringify(base));
+  CacheService.getScriptCache().put('estado', JSON.stringify(s), 21600);
   return s;
 }
 
@@ -190,6 +201,74 @@ function registrar_(n) {
 }
 
 function rondas_() { return JSON.parse(PROP.getProperty('RONDAS') || 'null'); }
+
+// ======================================================================= ganadores
+
+function leerGan_() {
+  const h = SpreadsheetApp.getActive().getSheetByName(HOJA_GAN);
+  if (!h || h.getLastRow() < 2) return [];
+  return h.getRange(2, 1, h.getLastRow() - 1, COLS_GAN.length).getValues().map(function (r, i) {
+    return {
+      fila: i + 2, fecha: r[0] instanceof Date ? r[0].getTime() : 0, ronda: String(r[1]), modalidad: String(r[2]), premio: String(r[3]),
+      t: id3_(r[4]), nombre: String(r[5]), apto: String(r[6]), emprendimiento: String(r[7]), balotas: Number(r[8]),
+      anulado: String(r[9]) === 'Anulado', id: String(r[10]), juego: String(r[11]), partida: String(r[12]), rondaId: String(r[13]), prueba: String(r[14]) === 'Sí',
+    };
+  }).filter(function (g) { return g.id; });
+}
+
+/** Premios que deshabilitan tarjetones ahora. Sin nombres: el estado del juego es público. */
+function vigentes_(s) {
+  return leerGan_().filter(function (g) {
+    return g.juego === String(s.juego || '') && !g.anulado && (!g.prueba || g.partida === String(s.partida || ''));
+  }).map(function (g) { return { id: g.id, t: g.t, rondaId: g.rondaId, ronda: g.ronda, modalidad: g.modalidad, premio: g.premio, prueba: g.prueba }; });
+}
+
+function ganadoresDelJuego_() {
+  const j = String(estado_().juego || '');
+  return leerGan_().filter(function (g) { return g.juego === j && !g.anulado; });
+}
+
+function registrarGanador_(b) {
+  const s = estado_();
+  const premio = String(b.premio || '').trim().slice(0, 120);
+  if (!premio) return { error: 'Escribe el premio.' };
+  if (!s.ronda || String(s.partida || '') !== String(b.partida || '') || s.balotas.length < Number(b.cantadas || 0)) {
+    return { error: 'El juego cambió desde que verificaste. Verifica el tarjetón otra vez.' };
+  }
+  const t = leerTarj_().filter(function (x) { return x.id === id3_(b.t); })[0];
+  if (!t) return { error: 'No existe ese número de tarjetón.' };
+  const ya = vigentes_(s).filter(function (g) { return g.t === t.id; })[0];
+  if (ya) return { error: 'El tarjetón ' + t.id + ' ya ganó "' + ya.premio + '" (' + ya.ronda + ').' };
+  const ss = SpreadsheetApp.getActive();
+  let h = ss.getSheetByName(HOJA_GAN);
+  if (!h) {
+    h = ss.insertSheet(HOJA_GAN, ss.getNumSheets());
+    h.getRange('B:H').setNumberFormat('@'); h.getRange('J:O').setNumberFormat('@'); h.getRange('A:A').setNumberFormat('dd/mm/yyyy hh:mm');
+    h.getRange(1, 1, 1, COLS_GAN.length).setValues([COLS_GAN]); h.setFrozenRows(1);
+  }
+  const d = t.dueno || {};
+  h.getRange(h.getLastRow() + 1, 1, 1, COLS_GAN.length).setValues([[
+    new Date(), s.ronda.nombre, s.ronda.modalidad, premio, t.id, d.nombre || '', d.apto || '', d.emprendimiento || '', s.balotas.length,
+    'Vigente', Utilities.getUuid(), String(s.juego || ''), String(s.partida || ''), s.ronda.id, s.ronda.prueba ? 'Sí' : 'No',
+  ]]);
+  SpreadsheetApp.flush();
+  s.ganadores = vigentes_(s);
+  return setEstado_(s);
+}
+
+/** Corrige el texto del premio o anula el registro (la fila queda en la hoja como "Anulado"). */
+function cambiarGanador_(b) {
+  const g = leerGan_().filter(function (x) { return x.id === String(b.id); })[0];
+  if (!g) return { error: 'No se encontró ese registro.' };
+  const h = SpreadsheetApp.getActive().getSheetByName(HOJA_GAN);
+  if (b.anulado) h.getRange(g.fila, 10).setValue('Anulado');
+  const premio = String(b.premio || '').trim().slice(0, 120);
+  if (premio) h.getRange(g.fila, 4).setValue(premio);
+  SpreadsheetApp.flush();
+  const s = estado_();
+  s.ganadores = vigentes_(s);
+  return setEstado_(s);
+}
 
 // ======================================================================= tarjetones
 
