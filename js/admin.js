@@ -54,6 +54,7 @@
     document.querySelectorAll("[data-panel]").forEach((p) => p.hidden = p.dataset.panel !== panel);
     if (panel === "lista") lista();
     if (panel === "juegos") pintarRondas();
+    if (panel === "ganadores") ganadores();
   });
 
   let estado = { ronda: null, balotas: [] };
@@ -173,6 +174,8 @@
     $("ronda-actual").innerHTML = r
       ? `En juego: <b>${esc(r.nombre)} · ${B.MODALIDADES[r.modalidad]?.nombre}</b> · Premio: ${esc(r.premio)}${r.prueba ? ' <span class="chip" style="background:#f0a500;color:#111;border-radius:8px;padding:1px 6px;font-size:12px">prueba</span>' : ""}`
       : "Ninguna ronda iniciada.";
+    const gs = r ? (estado.ganadores || []).filter((g) => g.rondaId === r.id) : [];
+    $("ronda-ganadores").textContent = gs.length ? "Ya ganaron en esta ronda: " + gs.map((g) => `N.º ${g.t} (${g.premio})`).join(", ") : "";
     const ult = bs[bs.length - 1];
     $("a-bola").className = "bola" + (ult ? "" : " vacia");
     $("a-bola").innerHTML = ult ? `<small>${B.letraDe(ult)}</small><b>${ult}</b>` : "<small>&nbsp;</small><b>–</b>";
@@ -202,7 +205,7 @@
     }
   };
   $("reiniciar").onclick = async () => {
-    if (await confirmar("¿Reiniciar el juego?", "Se termina la ronda actual y se borran todas las balotas cantadas. Las asignaciones de tarjetones no se tocan.", true)) {
+    if (await confirmar("¿Reiniciar el juego?", "Se termina la ronda actual y se borran todas las balotas cantadas. Todos los tarjetones quedan habilitados de nuevo y la lista de ganadores empieza en blanco. Las asignaciones de tarjetones no se tocan.", true)) {
       falla(await S.reiniciarJuego()); refrescar();
     }
   };
@@ -227,7 +230,9 @@
     if (!/^\d{1,3}$/.test(n)) { $("v-res").innerHTML = '<p class="aviso rojo">Escribe el número del tarjetón.</p>'; return; }
     const v = await S.verificar(n);
     if (v.error) { $("v-res").innerHTML = `<p class="aviso rojo">${esc(v.error)}</p>`; return; }
-    const set = new Set(estado.balotas);
+    // ronda y balotas con las que se hizo esta verificación (no las de la pantalla, que pueden ir atrasadas)
+    const e = v.estado, ronda = e.ronda, g = v.premiado;
+    const set = new Set(e.balotas);
     const gana = new Set(v.celdas.map(([r, c]) => `${r}${c}`));
     let h = '<div class="carton" style="margin-top:12px"><div class="grilla">' + B.LETRAS.split("").map((l) => `<div class="h">${l}</div>`).join("");
     for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
@@ -236,11 +241,58 @@
         : `<div class="n ${set.has(x) ? "on" : ""} ${gana.has(`${r}${c}`) ? "gana" : ""}">${x}</div>`;
     }
     h += "</div></div>";
-    const mod = estado.ronda ? `${esc(estado.ronda.nombre)} · ${B.MODALIDADES[estado.ronda.modalidad].nombre}` : "sin ronda activa";
-    const msg = v.gana
+    const mod = ronda ? `${esc(ronda.nombre)} · ${B.MODALIDADES[ronda.modalidad].nombre}` : "sin ronda activa";
+    const msg = g
+      ? `<div class="aviso amarillo"><b>Tarjetón deshabilitado: ya ganó</b> · N.º ${v.id} · ${quienEs(v.dueno)}<br>Premio: <b>${esc(g.premio)}</b> en ${esc(g.ronda)} · ${esc(modNombre(g.modalidad))}. No puede ganar otra vez en este juego.</div>`
+      : v.gana
       ? `<div class="aviso verde"><b>✔ BINGO válido</b> · Tarjetón N.º ${v.id} · ${quienEs(v.dueno)}<br>Cumple: ${mod}</div>`
       : `<div class="aviso rojo"><b>✘ Todavía no</b> · Tarjetón N.º ${v.id} · ${quienEs(v.dueno)}<br>No completa ${mod} con las balotas cantadas.</div>`;
-    $("v-res").innerHTML = msg + h + '<p style="font-size:12px;color:var(--gris)">Azul = número ya cantado. Borde amarillo = figura ganadora.</p>';
+    const form = v.gana && !g ? `<form id="v-premio" style="margin-top:10px">
+        <label class="campo">Premio que ganó<input id="v-premio-txt" maxlength="120" autocomplete="off" placeholder="Ej. Ancheta navideña"></label>
+        <p id="v-premio-err" style="color:var(--peligro);font-size:13px" hidden></p>
+        <button class="btn prim" id="v-premio-btn">Registrar premio</button>
+      </form>` : "";
+    $("v-res").innerHTML = msg + form + h + '<p style="font-size:12px;color:var(--gris)">Azul = número ya cantado. Borde amarillo = figura ganadora.</p>';
+    if (!form) return;
+    // sugiere el premio de la ronda solo para el primer ganador
+    const yaDado = (e.ganadores || []).some((x) => x.rondaId === ronda.id);
+    if (!yaDado && !/^(por definir|sin premio)$/i.test(ronda.premio || "")) $("v-premio-txt").value = ronda.premio || "";
+    $("v-premio").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const premio = $("v-premio-txt").value.trim(), btn = $("v-premio-btn"), err = $("v-premio-err");
+      err.hidden = !!premio; err.textContent = "Escribe el premio que ganó.";
+      if (!premio || btn.disabled) return;
+      btn.disabled = true; btn.textContent = "Registrando…";
+      const r = await S.registrarGanador({ t: v.id, premio, partida: e.partida || "", cantadas: e.balotas.length });
+      if (r.error) { btn.disabled = false; btn.textContent = "Registrar premio"; err.textContent = r.error; err.hidden = false; return; }
+      $("v-num").value = "";
+      $("v-res").innerHTML = `<div class="aviso verde"><b>✔ Premio registrado</b> · Tarjetón N.º ${v.id} · ${quienEs(v.dueno)}<br>${esc(premio)} · ${mod}</div>
+        <p style="font-size:14px;color:var(--gris)">Ese tarjetón quedó deshabilitado. La ronda sigue abierta: puedes verificar otro tarjetón o seguir cantando balotas.</p>`;
+      refrescar();
+    };
+  }
+  const modNombre = (m) => B.MODALIDADES[m]?.nombre || m;
+
+  // ---------- ganadores
+  async function ganadores() {
+    const gs = await S.ganadores();
+    if (!Array.isArray(gs)) { $("g-tabla").innerHTML = `<tr><td>${esc(gs.error || "No se pudo leer la lista.")}</td></tr>`; return; }
+    if (!gs.length) { $("g-tabla").innerHTML = '<tr><td style="color:var(--gris)">Aún no hay premios registrados. Se agregan al verificar un bingo válido.</td></tr>'; return; }
+    $("g-tabla").innerHTML = "<tr><th>Hora</th><th>Ronda</th><th>Modalidad</th><th>Tarjetón</th><th>Ganador</th><th>Premio</th><th></th></tr>" +
+      gs.map((g, i) => `<tr data-i="${i}"><td>${new Date(g.fecha).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}</td>
+        <td>${esc(g.ronda)}${g.prueba ? " (prueba)" : ""}</td><td>${esc(modNombre(g.modalidad))}</td><td>${esc(g.t)}</td>
+        <td>${g.emprendimiento ? `${esc(g.emprendimiento)} (${esc(g.nombre)})` : g.nombre ? `${esc(g.nombre)} · Apto ${esc(g.apto)}` : "Sin asignar"}</td>
+        <td><input type="text" maxlength="120" value="${esc(g.premio)}" aria-label="Premio del tarjetón ${esc(g.t)}" style="width:100%;min-width:130px;padding:7px 8px;font-size:14px;border:1px solid var(--borde);border-radius:8px"></td>
+        <td style="white-space:nowrap"><button class="mini-btn" data-a="guardar" disabled>Guardar</button> <button class="mini-btn x" data-a="anular">Anular</button></td></tr>`).join("");
+    $("g-tabla").querySelectorAll("tr[data-i]").forEach((tr) => {
+      const g = gs[+tr.dataset.i], inp = tr.querySelector("input"), bg = tr.querySelector('[data-a="guardar"]');
+      inp.oninput = () => { bg.disabled = !inp.value.trim() || inp.value.trim() === g.premio; };
+      bg.onclick = async () => { bg.disabled = true; if (falla(await S.cambiarGanador(g.id, { premio: inp.value.trim() }))) { bg.disabled = false; return; } await refrescar(); ganadores(); };
+      tr.querySelector('[data-a="anular"]').onclick = async () => {
+        if (!await confirmar(`¿Anular el premio del tarjetón ${g.t}?`, `"${g.premio}" en ${g.ronda}. El tarjetón vuelve a quedar habilitado para ganar.`, true)) return;
+        falla(await S.cambiarGanador(g.id, { anulado: true })); await refrescar(); ganadores();
+      };
+    });
   }
   $("v-btn").onclick = verificar;
   $("v-num").onkeydown = (e) => { if (e.key === "Enter") verificar(); };

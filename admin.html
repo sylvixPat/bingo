@@ -28,6 +28,7 @@
       <button data-p="cantar" class="on">Cantar balotas</button>
       <button data-p="juegos">Juegos y premios</button>
       <button data-p="verificar">Verificar ganador</button>
+      <button data-p="ganadores">Ganadores</button>
       <button data-p="mesa">Mesa de inscripción</button>
       <button data-p="lista">Tarjetones</button>
     </nav>
@@ -42,6 +43,7 @@
           <button class="btn peligro" id="reiniciar">Reiniciar juego</button>
         </div>
         <p id="ronda-actual" style="margin:10px 0 0;color:var(--navy)"></p>
+        <p id="ronda-ganadores" style="margin:6px 0 0;font-size:14px;color:var(--ok)"></p>
       </div>
       <div class="dos">
         <div class="caja">
@@ -89,6 +91,15 @@
         <h3>Verificar ganador</h3>
         <div style="display:flex;gap:8px"><input id="v-num" inputmode="numeric" placeholder="Número del tarjetón, ej. 42" style="flex:1;padding:10px;font-size:16px;border:1px solid var(--borde);border-radius:8px"><button class="btn prim" id="v-btn">Verificar</button></div>
         <div id="v-res"></div>
+      </div>
+    </section>
+
+    <!-- GANADORES -->
+    <section data-panel="ganadores" hidden>
+      <div class="caja">
+        <h3>Ganadores de este juego</h3>
+        <p style="font-size:13px;color:var(--gris);margin-top:0">Cada tarjetón con premio queda deshabilitado hasta que se reinicie el juego. Si hubo un error, "Anular" lo vuelve a habilitar.</p>
+        <div style="overflow-x:auto"><table class="lista" id="g-tabla"></table></div>
       </div>
     </section>
 

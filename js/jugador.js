@@ -31,7 +31,7 @@
   let marcas = (() => { try { return JSON.parse(localStorage.getItem(K_MARCAS)) || { ronda: null, nums: [] }; } catch { return { ronda: null, nums: [] }; } })();
   let estado = { ronda: null, balotas: [] };
   const ultimo = B.store.ultimoEstado();
-  if (ultimo) estado = { ronda: ultimo.ronda, balotas: ultimo.balotas || [] };
+  if (ultimo) estado = { ronda: ultimo.ronda, balotas: ultimo.balotas || [], ganadores: ultimo.ganadores || [] };
   let vistaBolas = 0;
 
   // ---------- encabezado y selector de tarjetones del apartamento
@@ -92,6 +92,7 @@
       d.setAttribute("role", "button");
       d.setAttribute("aria-label", `${B.letraDe(v)} ${v}`);
       d.onclick = () => {
+        if (B.premioDe(estado, t.id)) return; // ya ganó: tarjetón deshabilitado
         const i = marcas.nums.indexOf(v);
         if (i >= 0) marcas.nums.splice(i, 1); else marcas.nums.push(v);
         if (marcas.ronda == null && estado.ronda) marcas.ronda = estado.ronda.id;
@@ -116,10 +117,15 @@
     $("conteo").textContent = `${marcas.nums.length} ${marcas.nums.length === 1 ? "marcado" : "marcados"}`;
 
     // ¿posible bingo? solo cuenta lo marcado que ya fue cantado
-    const r = estado.ronda;
+    const r = estado.ronda, premio = B.premioDe(estado, t.id);
+    document.querySelector(".carton").classList.toggle("ganado", !!premio);
+    $("borrar").disabled = !!premio;
     $("carton-ronda").textContent = r ? `${r.nombre} · ${B.MODALIDADES[r.modalidad]?.nombre || ""}` : "";
     $("aviso-bingo").hidden = true;
-    if (r) {
+    if (premio) {
+      $("aviso-bingo").innerHTML = `<b>¡Este tarjetón ya ganó!</b><br>Premio: <b>${escapar(premio.premio)}</b> · ${escapar(premio.ronda)}.<br>Ya no participa por más premios en este juego.`;
+      $("aviso-bingo").hidden = false;
+    } else if (r) {
       const fig = B.cumple(r.modalidad, (rr, cc) => marc.has(g[rr][cc]) && cant.has(g[rr][cc]));
       if (fig) {
         fig.forEach(([rr, cc]) => celdas.find((x) => x.r === rr && x.c === cc).d.classList.add("gana"));
@@ -130,7 +136,7 @@
 
     // aviso de ronda nueva con marcas viejas
     const av = $("aviso-ronda");
-    if (r && marcas.nums.length && marcas.ronda !== null && marcas.ronda !== r.id) {
+    if (r && !premio && marcas.nums.length && marcas.ronda !== null && marcas.ronda !== r.id) {
       av.innerHTML = `Empezó la <b>${escapar(r.nombre)}</b> (${B.MODALIDADES[r.modalidad]?.nombre}). Tu tarjetón tiene marcas de la ronda anterior.
         <div class="fila"><button class="btn prim" id="limpiar-r">Limpiar marcas</button><button class="btn" id="mantener-r">Mantener</button></div>`;
       av.hidden = false;
@@ -191,7 +197,7 @@
       $("red").textContent = "";
       if (e.version === ultimaVersion) return;
       ultimaVersion = e.version;
-      estado = { ronda: e.ronda, balotas: e.balotas || [] };
+      estado = { ronda: e.ronda, balotas: e.balotas || [], ganadores: e.ganadores || [] };
       pintar(); pintarJuego(); pintarChip();
     } catch {
       $("red").textContent = "Sin conexión con el juego en vivo. Puedes seguir marcando: tus marcas quedan en este celular y las balotas aparecerán cuando vuelva la conexión.";

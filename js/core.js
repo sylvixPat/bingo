@@ -58,6 +58,10 @@
     return { gana: !!fig, celdas: fig || [], grilla: g };
   }
 
+  // Premio vigente de un tarjetón en este juego (o null). Con premio queda deshabilitado: no puede
+  // ganar otra vez hasta "Reiniciar juego". Los de rondas de prueba se liberan al iniciar otra ronda.
+  const premioDe = (estado, id) => (estado.ganadores || []).find((x) => x.t === id) || null;
+
   const normApto = (s) => String(s || "").toUpperCase().replace(/\s+/g, "").replace(/^(APTO?|APARTAMENTO)\.?/, "");
   // Grupo al que pertenece un tarjetón: el apartamento, o el emprendimiento.
   const grupoDe = (d) => d.grupo || (d.tipo === "emprendimiento" ? "EMP:" + normApto(d.emprendimiento) : normApto(d.apto));
@@ -65,7 +69,7 @@
 
   // ------------------------------------------------------------------ almacenamiento local
   function StoreLocal() {
-    const K_ASIG = "bingo_asig", K_EST = "bingo_estado", K_RON = "bingo_rondas";
+    const K_ASIG = "bingo_asig", K_EST = "bingo_estado", K_RON = "bingo_rondas", K_GAN = "bingo_ganadores";
     let tarjetones = null;
     const leer = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
     const guardar = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -74,8 +78,10 @@
       return tarjetones;
     }
     const estadoVacio = () => ({ ronda: null, balotas: [], version: 0 });
-    const est = () => leer(K_EST, estadoVacio());
-    const setEst = (e) => { e.version = (e.version || 0) + 1; e.actualizado = Date.now(); guardar(K_EST, e); return e; };
+    // ganadores: registro completo (lo que en la versión publicada es la pestaña "Ganadores" del Sheet)
+    const vigentes = (e) => leer(K_GAN, []).filter((x) => x.juego === (e.juego || "") && !x.anulado && (!x.prueba || x.partida === (e.partida || "")));
+    const est = () => { const e = leer(K_EST, estadoVacio()); e.ganadores = vigentes(e).map(({ id, t, rondaId, ronda, modalidad, premio, prueba }) => ({ id, t, rondaId, ronda, modalidad, premio, prueba })); return e; };
+    const setEst = (e) => { delete e.ganadores; e.version = (e.version || 0) + 1; e.actualizado = Date.now(); guardar(K_EST, e); return est(); };
 
     return {
       modo: "local",
@@ -118,8 +124,8 @@
         return setEst(e);
       },
       async deshacer() { const e = est(); e.balotas.pop(); return setEst(e); },
-      async iniciarRonda(ronda) { return setEst({ ronda, balotas: [], version: est().version }); },
-      async reiniciarJuego() { return setEst({ ronda: null, balotas: [], version: est().version }); },
+      async iniciarRonda(ronda) { const e = est(); return setEst({ ronda, balotas: [], version: e.version, juego: e.juego || "", partida: String(Date.now()) }); },
+      async reiniciarJuego() { return setEst({ ronda: null, balotas: [], version: est().version, juego: String(Date.now()), partida: "" }); },
       async rondas() { return leer(K_RON, null) || CFG.rondas; },
       async guardarRondas(lista) { guardar(K_RON, lista); return lista; },
       async verificar(id) {
@@ -128,8 +134,27 @@
         if (!t) return { error: "No existe ese número de tarjetón." };
         const e = est();
         const dueno = leer(K_ASIG, {})[t.id] || null;
-        return { id: t.id, cols: t.cols, dueno, ...verificar(t.cols, e.ronda?.modalidad, e.balotas) };
+        return { id: t.id, cols: t.cols, dueno, estado: e, premiado: premioDe(e, t.id), ...verificar(t.cols, e.ronda?.modalidad, e.balotas) };
       },
+      async registrarGanador({ t, premio, partida, cantadas }) {
+        const e = est();
+        if (!e.ronda || (e.partida || "") !== partida || e.balotas.length < cantadas) return { error: "El juego cambió desde que verificaste. Verifica el tarjetón otra vez." };
+        const ya = premioDe(e, t);
+        if (ya) return { error: `El tarjetón ${t} ya ganó "${ya.premio}" (${ya.ronda}).` };
+        const d = leer(K_ASIG, {})[t] || {};
+        const lista = leer(K_GAN, []);
+        lista.push({ id: crypto.randomUUID(), fecha: Date.now(), t, premio, rondaId: e.ronda.id, ronda: e.ronda.nombre, modalidad: e.ronda.modalidad, prueba: !!e.ronda.prueba,
+          nombre: d.nombre || "", apto: d.apto || "", emprendimiento: d.emprendimiento || "", balotas: e.balotas.length, juego: e.juego || "", partida: e.partida || "" });
+        guardar(K_GAN, lista);
+        return setEst(est());
+      },
+      async cambiarGanador(id, cambio) {
+        const lista = leer(K_GAN, []), g = lista.find((x) => x.id === id);
+        if (!g) return { error: "No se encontró ese registro." };
+        Object.assign(g, cambio); guardar(K_GAN, lista);
+        return setEst(est());
+      },
+      async ganadores() { const j = est().juego || ""; return leer(K_GAN, []).filter((x) => x.juego === j && !x.anulado); },
       async asignar(reg) {
         const ts = await cargar();
         const asig = leer(K_ASIG, {});
@@ -150,7 +175,7 @@
         return ts.map((t) => ({ id: t.id, k: t.k, dueno: asig[t.id] || null }));
       },
       async cargarTarjetones() { return { error: "En modo local los tarjetones se leen de data/tarjetones.json." }; },
-      async reiniciarTodo() { localStorage.removeItem(K_ASIG); localStorage.removeItem(K_EST); },
+      async reiniciarTodo() { localStorage.removeItem(K_ASIG); localStorage.removeItem(K_EST); localStorage.removeItem(K_GAN); },
     };
   }
 
@@ -244,8 +269,11 @@
         if (r.error) return r;
         let e;
         try { e = await get({ accion: "estado" }); } catch { return { error: "No se pudieron leer las balotas cantadas. Intenta de nuevo." }; }
-        return { ...r, ...verificar(r.cols, e.ronda?.modalidad, e.balotas) };
+        return { ...r, estado: e, premiado: premioDe(e, r.id), ...verificar(r.cols, e.ronda?.modalidad, e.balotas) };
       },
+      registrarGanador: (g) => post({ accion: "ganador", ...g }),
+      cambiarGanador: (id, cambio) => post({ accion: "cambiarGanador", id, ...cambio }),
+      ganadores: () => post({ accion: "ganadores" }),
       asignar: (reg) => post({ accion: "asignar", reg }),
       listado: () => post({ accion: "listado" }),
       cargarTarjetones: (tarjetones) => post({ accion: "cargarTarjetones", tarjetones }),
@@ -253,7 +281,7 @@
   }
 
   window.Bingo = {
-    CFG, LETRAS, MODALIDADES, letraDe, nombreBola, grilla, cumple, verificar, normApto, grupoDe, huella, cartonEstatico,
+    CFG, LETRAS, MODALIDADES, letraDe, nombreBola, grilla, cumple, verificar, premioDe, normApto, grupoDe, huella, cartonEstatico,
     store: CFG.modo === "api" ? StoreApi() : StoreLocal(),
     fmtPesos: (n) => "$" + Number(n).toLocaleString("es-CO"),
   };
